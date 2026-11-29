@@ -9,7 +9,8 @@ behave, and how the layers name one another across a boundary neither side has a
 Three artefacts, and they move together or not at all:
 
 - **[`PROGRAM_WIRE.md`](PROGRAM_WIRE.md)** — the normative text. §1–§11 and Appendix A name no
-  implementation, no product and no language.
+  implementation, no product and no language. Appendix B is informative: it sets §2's canonical form
+  beside RFC 8785 and says where the two differ.
 - **[`schemas/v2/`](schemas/v2/)** — structural, and deliberately **subordinate** to the text. A
   schema can say a member is a string; it cannot say that a capability is derived rather than
   carried, that an audit trail is in execution order, or that an uncommitted outcome reporting work

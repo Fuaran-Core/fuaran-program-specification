@@ -2438,3 +2438,89 @@ Every class a `reject` vector may name. A conformant reader refuses **for the na
 | `non-canonical-bytes` | **Profile-scoped.** Raised only by a host claiming `canonical-bytes`: the bytes are not the canonical encoding of the value they parse to (§10.8). A host claiming no profile never raises it, and no base vector names it |
 | `non-integer-number` | **Profile-scoped.** Raised only by a host claiming `integer-only`: a number token carries a fraction or an exponent (§10.8). A host claiming no profile never raises it, and no base vector names it |
 | `malformed-referenced-value` | a referenced position (§3) does not decode under its own vocabulary. A distinct class because the defect is in the other specification's document, not this one's, and a reader that reported it as a shape error here would send the reporter to the wrong text |
+
+---
+
+## Appendix B — relation to RFC 8785 (informative)
+
+**This appendix states no rule.** §2 is the canonical form and the corpus is its oracle; where this
+appendix and either disagree, this appendix is wrong. It answers one question an implementer asks on
+reading §2 — *is this the JSON Canonicalization Scheme?* — because the honest answer is narrow enough
+to be mistaken for yes.
+
+**It is not.** §2's canonical form and RFC 8785 (JCS) agree on encoding, on whitespace, on member
+order and on integers, and they differ on two rules: how five control characters are escaped, and
+how a number is laid out once it leaves a middle range of magnitudes. An RFC 8785 serializer
+therefore does not produce this wire's canonical bytes, and comparing a document against its
+RFC 8785 form does not decide `canonical-bytes` (§10.8).
+
+| §2 | RFC 8785 | Relation |
+|---|---|---|
+| Rule 1 — UTF-8; a character outside the control range passes through literally | §3.2.4, §3.2.2.2 | the same bytes. RFC 8785 does not mention a byte-order mark; rule 1 forbids one |
+| Rule 2 — the bytes end at the last `}` or `]`; no insignificant whitespace (§10.8) | §3.2.1 | the same bytes |
+| Rule 3 — members ordered by UTF-16 code unit, at every depth | §3.2.3 | the same order. RFC 8785's own sorting sample carries the boundary `server-effect/notify-ordinal-divergence` pins: a supplementary-plane key beside one in U+E000–U+FFFF |
+| Rule 4 — arrays keep their order | §3.2.3 | the same |
+| Rule 5 — no `null` | §3.2.2.1 serializes `null` | narrower here. No canonical document of this wire holds the token, so no byte differs |
+| Rule 7 — every character in U+0000–U+001F as `\u00xx` | §3.2.2.2 | **differs** on five characters (below) |
+| Rule 8 — an integer renders without a fractional part | §3.2.2.3 | the same bytes for every integer this wire's readers admit as one |
+| Rule 8 — any other number, in the layout the tree wire specification pins | §3.2.2.3 | **differs** outside a middle range (below) |
+| The cited syntax layer — a repeated member name, an unpaired surrogate and a non-finite number are refused | §3.1, §3.2.2.2, §3.2.2.3 | the same documents are outside both. RFC 8785 requires its input to be free of them, or its implementation to stop with an error; this wire names the refusal (`malformed-json`) |
+| Rules 6, 9, 10 and 11, and the root rule — the discriminator, undeclared members, the limits | — | outside RFC 8785, which canonicalizes any I-JSON value and says nothing of what a document may hold |
+| A decoder accepts any member order (rule 3) | — | outside RFC 8785, which specifies generation only |
+
+**The escape difference is five characters.** Both forms escape `"` and `\` alike, write every other
+control character as `\u00xx` in lower-case hex, and escape nothing above the control range. RFC 8785
+gives five control characters a short form; rule 7 gives none.
+
+| Character | Rule 7 | RFC 8785 §3.2.2.2 |
+|---|---|---|
+| U+0008 | `\u0008` | `\b` |
+| U+0009 | `\u0009` | `\t` |
+| U+000A | `\u000a` | `\n` |
+| U+000C | `\u000c` | `\f` |
+| U+000D | `\u000d` | `\r` |
+
+So the two forms differ on every document that carries a tab, a line feed or a carriage return in a
+string or a member key, which is to say on most documents that carry text a person wrote.
+
+**The number difference is a layout, not a value.** Both forms write the shortest digits that read
+back to the same double, both write negative zero as `0`, and neither has a rendering for a
+non-finite value. They part on when the digits are laid out in exponent form, and on how that form
+is spelled. The layout below is the tree wire specification's, restated here only to be compared;
+that text governs.
+
+| | Rule 8's layout | RFC 8785 §3.2.2.3 |
+|---|---|---|
+| Fixed point when the magnitude is | at least 1e-4 and below 1e17 | at least 1e-6 and below 1e21 |
+| Exponent form | a capital `E`, a sign, at least two exponent digits | a lower-case `e`, a sign, no padding |
+| 1e-5 | `1E-05` | `0.00001` |
+| 1e17 | `1E+17` | `100000000000000000` |
+| 2^64 | `1.8446744073709552E+19` | `18446744073709552000` |
+| 1e21 | `1E+21` | `1e+21` |
+| the least positive double | `5E-324` | `5e-324` |
+
+The two agree on a number when it is zero or its magnitude is at least 1e-4 and below 1e17, where
+both lay the shortest digits out in fixed point. Outside that range they never agree — where both
+use exponent form the spelling differs, and between the two pairs of thresholds one writes fixed
+point where the other does not.
+
+**The client-effect family matches neither.** Its exception (§5.2) orders members by declaration
+and gives three control characters a short form. RFC 8785 gives five, so a client effect carrying
+U+0008 or U+000C is spelled as rule 7 spells it and not as RFC 8785 does; and RFC 8785 would reorder
+`Download` and `ReadFileBody`.
+
+**What this corpus does and does not show.** No round-trip vector of a canonical family carries an
+escaped control character, and none carries a number that is not a small integer. So today every
+such vector is also its own RFC 8785 canonical form, and a host whose encoder is an RFC 8785
+serializer reproduces every one of them. That is a property of the vectors and not of the rules: it
+is the reason this appendix exists, and it is not evidence that the two forms coincide. The one
+vector carrying escaped control characters, `client-effect/control-characters`, sits in the family
+whose escapes are its own.
+
+**Both differences are inherited.** Rules 1–9 are the tree wire specification's canonical discipline
+restated (§2), and a referenced position (§3) carries a value of that specification verbatim. A
+change to either rule is therefore that specification's to make, and this one would follow it in
+the same change-set (§11.1) rather than lead it.
+
+**Reference.** A. Rundgren, B. Jordan, S. Erdtman, *JSON Canonicalization Scheme (JCS)*, RFC 8785,
+June 2020 — an Informational RFC, published as an Independent Submission.
