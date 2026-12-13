@@ -2655,9 +2655,9 @@
         "expectation": "driver-semantics/chain-folds/expectation.json"
       },
       "sha256": {
-        "tree": "a833034903cfc6d216eb30e85a1ff6440857836fd37199062e27b935ec8f185f",
+        "tree": "33804ed2bee1d81c980ce290f6df6beb8b5fbcd2d7460de99e30fe69dfafee57",
         "events": "bcc244a975e5d24fed0279c18e3a4489e4c306fee478f07c0adcc88276a8809e",
-        "expectation": "bd23bde8690906eaebb1461fb862392d87c47c9c6bcb7e4c84488ead56bc3ddf"
+        "expectation": "aaf2afdea58f38bf34cc9f495bbf1813371a765d2de31f649b4ccad0bc116bd1"
       },
       "steps": 2,
       "description": "A chain of two writes to one key, where the second wins. Ordered composition pinned as ORDER rather than merely as both-applied."
@@ -2678,9 +2678,9 @@
         "expectation": "driver-semantics/closure-free-effects/expectation.json"
       },
       "sha256": {
-        "tree": "545e124fe148f4c1737fe6a55a10afc9228a29fbbd89f35d03a78dd3db1a9523",
+        "tree": "d871eb562fc7a13ee8379f23a5b0e71934630e155008a534d1b8519670c6e450",
         "events": "23a62cc070f44cea84281c490bef382e6ee559324fc5d9b4b710cb7c1a68abe2",
-        "expectation": "65b00281850ee5fcfd001a7b5b4c9d502b023bb258bca916d4ed19237cd9f755"
+        "expectation": "f31d5a708bc5392e40a19e40b94815146ffae54a536963b0516289a41aeee5e8"
       },
       "steps": 3,
       "description": "Two surface effects, one per step, recorded in the as-emitted envelope of the client-effect family. The effect a step reached is the shared fact; what a surface then does with it is not (§5.5)."
@@ -2701,9 +2701,9 @@
         "expectation": "driver-semantics/coverage-floor-passthrough/expectation.json"
       },
       "sha256": {
-        "tree": "146088462302cab4f38ede3e92b2962007a691b7e0231805318a507b3d7b132e",
+        "tree": "5262053f2eb8c37483ebef9aeee25a817ce47b08fd7886ac4ff3d36693800c22",
         "events": "bcc244a975e5d24fed0279c18e3a4489e4c306fee478f07c0adcc88276a8809e",
-        "expectation": "db284e2d9f48fcb48170936046b3fce165bd94dc08ff2a769c9dcb821fcf4d1d"
+        "expectation": "a78e04aac0d91f52007869a8e587b1396523ca12a556eee450e7d1d89716fc63"
       },
       "steps": 2,
       "description": "The kinds a re-resolution pass deliberately does NOT reach. A negative result recorded on purpose, so a later widening of the floor changes an expectation rather than moving behaviour silently."
@@ -2724,9 +2724,9 @@
         "expectation": "driver-semantics/coverage-floor-reactive/expectation.json"
       },
       "sha256": {
-        "tree": "2acdb9d9d564fb271714b59ca7ef2b2213ecf536a61440fc1449ebd5b108bcfa",
+        "tree": "94192f3fc015b68ac3909068b061598c06cb67ccefad6123f80cc5394488c982",
         "events": "bcc244a975e5d24fed0279c18e3a4489e4c306fee478f07c0adcc88276a8809e",
-        "expectation": "e741cbc38154f89a6eaa41d2578877e439e4f63cff9ed418bc9fb303c291fa0a"
+        "expectation": "5ed189871c1274c5f408568f0bdd5acde60826d3168497f59334e772b4cc4e1b"
       },
       "steps": 2,
       "description": "One state write and several bound fields, every one of which must re-resolve — the floor a conformant loop reaches."
@@ -2747,9 +2747,9 @@
         "expectation": "driver-semantics/documented-no-ops/expectation.json"
       },
       "sha256": {
-        "tree": "a5c848b3b8abdf5f885b024e28843f4d20904273c3c951f54250a8cabd9507ce",
+        "tree": "35286506fa0fc341e34b71823ffd443e943d0530b8b301c9762ff945f6df18e1",
         "events": "57768c0ee3995edffcd20be11304cd4924ebd9ff881e2825446706eec4194fae",
-        "expectation": "305a60758de1e34156656b67a6670f95c1da3d1b0170abdbe8fa385b656a9c26"
+        "expectation": "e46ee1a6c60a62d9322e25336c6fe027a1ac776b026f9816f181e6bcfbcd80f5"
       },
       "steps": 4,
       "description": "Three arms that are inert on the bounded path by design. A placement that quietly grew an implementation of one of them diverges here rather than passing as a richer host."
@@ -2770,9 +2770,9 @@
         "expectation": "driver-semantics/fixed-base-reresolution/expectation.json"
       },
       "sha256": {
-        "tree": "74a9a8c8a4f3637acb3ea4108b8657ed6cdf3523988bf140c7de7b069d0ab335",
+        "tree": "6ee8dc4d863735331b5589a2b8c7fc1521b34c651fa5ff29a106d9f4c54efce3",
         "events": "c1bf1a9944665ae850267cf97c7912d84cc891beb4d01ba3d5b3187375090407",
-        "expectation": "48d0f9f25e51335b7482d153755f087d9fdab9d0e13b4db99c0ff27fb802a1b0"
+        "expectation": "715cc110c41852f6a2648e5f38d07d554960ea9a987a9a13e06fb64418dfd645"
       },
       "steps": 3,
       "description": "Two writes to one key, one per EVENT. Re-resolution is against the fixed base tree (§10.5): a host folding its own output resolves the binding away at step 1 and cannot reach it at step 2, which every one-event scenario passes over."
@@ -2793,9 +2793,9 @@
         "expectation": "driver-semantics/nested-handler-call/expectation.json"
       },
       "sha256": {
-        "tree": "8b8b51b64bbdf04fb92519c87892f9c1881e2e8d02ae8b496011c638e3f96786",
+        "tree": "7bdeae49b9a191a8c167ff82457dad5875c16196a264182e6faa4aed95e8c168",
         "events": "a67b0e99d64013d8c945c71a2d8956bd4a804b2299a794d00ccc95a4bc0d4787",
-        "expectation": "65e8f43f36792be462d81004a833b40115be49516224b9f70087f87feb4b2efc"
+        "expectation": "d4fb1db36487994766bd9dce5098cfa337cd1c2c7f43d1c14cf3032c18c86aac"
       },
       "steps": 2,
       "description": "A call action nested inside a chain between two writes. With no handler registered it resolves to the documented no-op of §4.2 and the chain folds around it untouched — the position a top-level-only recognition could not produce."
@@ -2816,9 +2816,9 @@
         "expectation": "driver-semantics/refused-navigate/expectation.json"
       },
       "sha256": {
-        "tree": "6dbae3d35e30c0c8ba61be8d6f61db0f38a7c28778243a77a9714882b3da43c5",
+        "tree": "bac9bd249dcb3b56316453c7f28f8c8a30fa3d287d6935ded634aa36d0cb2be9",
         "events": "f077c4fc1155fe0da910d319996c5a53726380a80edb6eda90cb06bdbe53c271",
-        "expectation": "a210fb636575b4a2d41e8f30558ece8a272ad1fa9fc278585878d7eb65f94c60"
+        "expectation": "05f0523549e039cdf9575159e4e4a14cef8fc8757e5aa9c68e0d609ce8383cf7"
       },
       "steps": 2,
       "description": "An unsafe route is refused rather than silently neutered, and refused identically everywhere, because the check belongs to the shared algebra rather than to a surface."
@@ -2840,9 +2840,9 @@
         "expectation": "driver-semantics/refused-destination/expectation.json"
       },
       "sha256": {
-        "tree": "d655fe341f51c9c1a6f0300f908da25ad519bbf68703fcb18b0ebc05a5885464",
+        "tree": "4c71581913221170cdae6a62ce78a35e66fbfbda484d2da90353dd0edaea7775",
         "events": "cff8ef36d7429159ffa2a4af4b16109b9c7277f3d511b8acdeb12c4fa257397b",
-        "expectation": "c3fbf72d939a51fc7e15b80507dbc6a20fd6e074345053af566200ceb69a6ee4"
+        "expectation": "760552fd00474c828f2b897013503cc7ca6e6a5391b40b5d2ec78bfaa51dcf1f"
       },
       "steps": 3,
       "description": "A destination the fold ADMITS and the performer seam declines. The scheme floor passes a well-formed https route, so the effect is reached with the value the program named — and the denial beside it records that this host does not send it there. The one shape that could not be recorded before denials existed: identical to a permissive host in every member but one."
@@ -2863,9 +2863,9 @@
         "expectation": "driver-semantics/server-handler-call/expectation.json"
       },
       "sha256": {
-        "tree": "080bb622e5ee91b1d68e256b62c04f128c749a20ccdf06898f78f70302fadc29",
+        "tree": "f05b03c7299b4b7717a4b920d02493e8ae50dcfdc71e08f7c03dfff3c14262d6",
         "events": "a67b0e99d64013d8c945c71a2d8956bd4a804b2299a794d00ccc95a4bc0d4787",
-        "expectation": "5463a3d93f6364637307cae365aea91cfc8c7fd41a6e867f95aa869434c0a446"
+        "expectation": "38f916bc25b0f2f9bcc4932d1fa048bc927cc29de0c1143eeab33971318ecb87"
       },
       "steps": 2,
       "description": "A tree naming a handler endpoint. Where no handler is registered the arm reaches nothing, which is what makes a logic host's divergence from the other placements exactly the handler and nothing else."
@@ -2886,9 +2886,9 @@
         "expectation": "driver-semantics/setstate-rebinds/expectation.json"
       },
       "sha256": {
-        "tree": "cf7550b48fee62a3818260384dd8d2d4b10c50b2c4645529453321929b948c43",
+        "tree": "b5e9a7692a5e1e99891ce9b72624914d9432b83ef30d30f10d69210651141cf7",
         "events": "bcc244a975e5d24fed0279c18e3a4489e4c306fee478f07c0adcc88276a8809e",
-        "expectation": "2715de9ae95a58afd8dd703324a04b358d25644b4eb8fd0a11bde31960fac67d"
+        "expectation": "b72046145e63108202bbaca2ebfd4a49d2e238d917c508315ae52eaba9d9ef6f"
       },
       "steps": 2,
       "description": "A single state write and the re-resolution that makes it visible — the smallest complete step a bounded loop takes."
@@ -2909,9 +2909,9 @@
         "expectation": "driver-semantics/confirm-answer-yes/expectation.json"
       },
       "sha256": {
-        "tree": "1213f8ab85735dff74ba7067a15ce7c4598a2c0f572d3417bdc8067fbd573029",
+        "tree": "e9ded697ff9a4d7c45ec190aa761c5e77dd2a3396cefed133a7fc7039f8f8fe7",
         "events": "347ad9fc6c34af376e4d2364e8dd278a88f548579ed8656d75ac54c140bde7bf",
-        "expectation": "46267d78ae3eb76556dbdb9b5c9831f3530e4a9efc12aa5f257be89a7855449d"
+        "expectation": "83bfec98981998f11d51d11fe608a86463fd0e96ac38d4668c5011ac78ba6a84"
       },
       "steps": 3,
       "description": "A confirm is TWO events on the bounded path. The gesture asks (the Confirm effect, its token the confirm's address — here the empty path, so the node id and a bare #) and runs no continuation; the answer, the originating event re-delivered with confirmToken and confirmAccepted true, runs onConfirm as the core's Choose over the answer (§10.5)."
@@ -2932,9 +2932,9 @@
         "expectation": "driver-semantics/confirm-answer-no/expectation.json"
       },
       "sha256": {
-        "tree": "b7f2f2edb7eafb169e845e8ca9f293185b448fbc4ec6bca7b9ab19242f0cfe17",
+        "tree": "b810dfac65e33212db3acd7d1ef906733f0477a63c35a31f7674b81c889486e5",
         "events": "432e18f1d873cce97a3ee8d0e88337f05cf69351def8ac05af88d79f0a0b4890",
-        "expectation": "df4e60ec8432c9ce796a47e347edaef4a0b2115b02e85da6e67f229fb2c6baaf"
+        "expectation": "01106ed933ed1bd1d1a1a3119f996a3227bf044ce83b6108a673328d5116188c"
       },
       "steps": 3,
       "description": "The answer false runs onCancel. The confirm sits second in a chain, so the gesture's first member runs on the ask and the question's token is the confirm's position in the chain."
@@ -2955,9 +2955,9 @@
         "expectation": "driver-semantics/confirm-withdrawn/expectation.json"
       },
       "sha256": {
-        "tree": "a7af2bdcb059015bab941d8bd61df3a7cfc87ffc4e4e50d42680bd22d7de79f0",
+        "tree": "d3d87a1c3b6a31485239e2acb632602f505de3f83ea961b10efbd0132dd80a3f",
         "events": "ba44755fd10ed3e88a07072380eb712e331e39090afe7c4be3c2529ef2927aa9",
-        "expectation": "dd50e553a91cce60809a52d0d33f87f5d303183e919c5aad13972bba4d7e20db"
+        "expectation": "663dc49d019a6f0f1bfa2a394191530deb4ebe041573a0001a0f9acb68fee027"
       },
       "steps": 4,
       "description": "An admitted event that is not the answer WITHDRAWS the pending question, so the late answer is refused as an event and its continuation never runs — the reader moved on (§10.5)."
@@ -2978,9 +2978,9 @@
         "expectation": "driver-semantics/confirm-duplicate-answer/expectation.json"
       },
       "sha256": {
-        "tree": "1213f8ab85735dff74ba7067a15ce7c4598a2c0f572d3417bdc8067fbd573029",
+        "tree": "e9ded697ff9a4d7c45ec190aa761c5e77dd2a3396cefed133a7fc7039f8f8fe7",
         "events": "49ab64e4df8223dcb891e1bc5cbd6638bde1f5a38b60b024923caf8e36773d33",
-        "expectation": "0707df52737d4f24264424d986265722868bc5392a721a3ea044629fd4c610ca"
+        "expectation": "2b14333bab13a9da5fb1f24ebccba8d2dd6af4a8b5ae96bb60daa28b763d4f65"
       },
       "steps": 4,
       "description": "An answer CONSUMES its question: the same answer delivered again is refused as an event, so a replayed yes does not run the continuation twice (§10.5)."
