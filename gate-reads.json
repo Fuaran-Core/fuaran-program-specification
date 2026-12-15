@@ -1,0 +1,9 @@
+{
+  "kind": "gateReads",
+  "landingAnnouncements": false,
+  "_": "Public Fuaran program wire specification and conformance corpus. Landing announcements stay on the private workspace channel; run.ps1 checks PROGRAM_WIRE.md, schemas, and wire-fixtures.",
+  "reads": [
+    "**"
+  ],
+  "notRead": []
+}
