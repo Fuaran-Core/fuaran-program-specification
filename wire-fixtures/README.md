@@ -198,6 +198,21 @@ each process performed, what the resume was served, whether it committed and, wh
 refusal it named. `check-manifest.mjs` checks the index and each file's shape; the hosts certify the
 behaviour.
 
+## Argument-policy vectors
+
+A host that gates admitted server effects by a declared argument policy (`PROGRAM_WIRE.md` §10.11)
+certifies its evaluator against the **`argument-policy`** family (`argument-policy/vectors.json`).
+Like the durable family, it is opt-in under its own obligation, **`argument-policy`**, and enumerated
+apart from codec wire documents and step traces — in `policyFamilies` and `policyVectors`, under the
+kind `policy-vectors` — so a codec-only or client-only host never meets it. The resident emitter
+(`emit.mjs`) deterministically emits and byte-checks `argument-policy/vectors.json` (canonical UTF-8,
+Ordinal keys, no `null`, no trailing newline) and verifies its `sha256` digest and `count` in
+`manifest.json`. Each vector specifies a capability, a clause list from §10.11's closed eleven-clause
+vocabulary, either a host call's `args` object or pre-extracted text `pairs`, an optional `window`
+mode (`probe` or `clock`), and the expected admission verdict, closed log-safe refusal token and
+probed `int64` quantity. A certifying host runs every vector, asserts its run count equals the
+manifest's `count`, and verifies that a mutated expectation turns its harness red.
+
 ## Certifying
 
 1. Run every vector the manifest enumerates, by its `kind`.

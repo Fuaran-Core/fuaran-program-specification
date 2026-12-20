@@ -24,6 +24,9 @@
   "durableScenarioFamilies": [
     "kill-and-resume-toy"
   ],
+  "policyFamilies": [
+    "argument-policy"
+  ],
   "witnessFamilies": [
     "toy",
     "ui"
@@ -3358,6 +3361,22 @@
         "expectation": "ab4e6e37b09dd8f62de646125356d08f902aba58f21defd2c6dacf77ac57aa97"
       },
       "description": "The same kill, then a resume whose program now calls another function at the first position. The record holds a different call at that ordinal, so the resume is refused under durable-replay-divergence before anything is performed, and the handler does not commit."
+    }
+  ],
+  "policyVectors": [
+    {
+      "id": "argument-policy/vectors",
+      "family": "argument-policy",
+      "witnesses": [
+        "toy",
+        "ui"
+      ],
+      "kind": "policy-vectors",
+      "requires": "argument-policy",
+      "file": "argument-policy/vectors.json",
+      "sha256": "0ef665314c0ac936b3fd0748a5a535ca9927ffb9a9d09e0df29ea9774171122f",
+      "count": 226,
+      "description": "Shared argument-policy evaluation vectors (§10.11): canonical decimal integer reading, JSON integer and float shapes, uncheckable JSON shapes refused as argument-type-unexpected, AllowList and DenyList lock composition, Ceiling and declaration order, Label, AtMost, AtLeast, Required, AllowPrefix (including .., NUL, and empty segments), windowed-clause validation, saturating quantity sums, and fixed-window counter precedence."
     }
   ]
 }

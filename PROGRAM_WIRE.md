@@ -187,6 +187,23 @@ compliant.
     can size its recognizer before it has read a single value. A parameter bound is bounded at `hi`
     because that is what a budget prices it at, whatever the store will hold.
 
+    **One declared limit bounds the lowered form beside these four: `loweredActions` (65 536).**
+    Within the four declared-form bounds above, nested iterations over literal collections multiply
+    when lowered — four nested iterations of `220` elements fit inside two kilobytes and every row
+    above while lowering to over two billion bodies. A host whose decoder, static analysis or runtime
+    fold lowers an iteration therefore bounds the **lowered** action node count too, measured from
+    the declared form in `O(declared size)` saturating arithmetic without building the lowered tree:
+    every single step (`Assign`, `Call`, `Require`, `Leaf`) counts as `1`; a `Sequence` is `1` plus
+    its members; a `Choose` is `1` plus **both** arms; a `Repeat` is `1` plus its body (a repeat is
+    not unrolled); an iteration over a **literal** collection is `1` plus `elements × body`; and an
+    iteration over a collection the **store** holds is `1` plus its body statically (and bounded
+    cumulatively across lowered elements at run time). Both the reference host and the device core
+    declare **`loweredActions` = 65 536** (one full-extent iteration of `1 024` elements over a body
+    of `64` nodes). Once the declared form lies within the four bounds above, an action whose
+    lowered count exceeds `loweredActions` MUST be refused **`limit-exceeded`**, naming the limit
+    **`loweredActions`** and the declared value (`65 536`) at the action's ordinal path
+    (`stages[i].action` in a handler), on §10.8's declared-limit terms.
+
     **The refusal is addressed, and never echoes the document.** The detail of a `limit-exceeded`
     refusal names the limit, its value, and where it was passed: for rule 10, the position in the
     document; for rule 11, the stage's ordinal and an ordinal path through the composition
@@ -823,7 +840,7 @@ Five arms, and what each may carry is normative:
 |---|---|---|
 | `Bounded` | `diagnostic` (the shared evaluator's own diagnostic) | passed through unchanged, so a compute stage reports exactly what the same action reports at any other placement |
 | `Denied` | `denial` (§5.3) | capability only |
-| `Failed` | `capability`, `reason` | for a host call, the performer's **own** text — safe verbatim. For an engine failure, the error's **discriminator only**, never its message: an engine message quotes column and parameter names taken from a wire-carried pipeline |
+| `Failed` | `capability`, `reason` | for a host call, the performer's **own** text — safe verbatim. For an argument-policy refusal (§10.11), the closed declaration-naming token, never the wire value or measured size. For an engine failure, the error's **discriminator only**, never its message: an engine message quotes column and parameter names taken from a wire-carried pipeline |
 | `PerformFailed` | `capability`, `reason` | the performer's own text |
 | `HandlerUnregistered` | *(none)* | **it MUST NOT say which endpoint.** That string is wire-carried, and echoing it into a host's log is the leak every other rule here avoids. A host debugging an emission reads its own registry, which is a closed list it already has |
 
@@ -2089,8 +2106,9 @@ one yet (§11.2).
 
 #### Declared limits are deployment policy, never conformance
 
-A host MAY declare limits tighter than §2.10's and §2.11's: a stack depth its device can afford, a
-largest document, a largest integer. The rule is the tree wire specification's own (its section 21.2,
+A host MAY declare limits tighter than §2.10's and §2.11's — a stack depth its device can afford, a
+largest document, a largest integer — or enforce §2.11's named declared limit `loweredActions`
+(`65 536` in the reference host and the device core, or a tighter ceiling a device chooses). The rule is the tree wire specification's own (its section 21.2,
 rule 6), read here. A tighter limit is **deployment policy, not a conformance claim and not a
 profile**. The host documents each value beside its claim. A document past a declared limit is
 refused `limit-exceeded`, naming the limit and the declared value, never `malformed-json`, and the
@@ -2203,6 +2221,157 @@ which is a corpus change, never a re-labelling. A release of an implementation t
 member records the mark beside the member; the mark is a finding about the contract, not a refusal of
 the release.
 
+### 10.11 Argument-policy conformance — the `argument-policy` vector family
+
+Registration and the capability gate (§5.4) decide whether a program may reach a capability at all.
+A server placement may also constrain **what an admitted capability's arguments carry**: which string
+or integer values an argument may take, which path prefixes it must stay under, whether it must be
+present, how large the effect's canonical payload may be, and how often or how much the capability
+may spend across a fixed host-clock window. That check runs during the PLAN phase (§6.1), after
+registration and the capability gate have admitted the capability and before anything is applied,
+evaluated or staged. Because the capability is registered and permitted, a refusal here is a
+planning **halt** (`Failed` in §6.5, rolling back the whole handler under §6.2), never a `Denied`
+denial (§5.3).
+
+The **`argument-policy`** family (`wire-fixtures/argument-policy/vectors.json`, enumerated in
+`manifest.json` under `policyFamilies` and `policyVectors` with `kind: "policy-vectors"` and
+`requires: "argument-policy"`) certifies that evaluator across hosts from one shared vector set
+rather than by mirrored host test tables. Like §10.2 and §10.9, it is **opt-in by obligation**: a
+host that only decodes wire documents or runs a client loop with no argument-policy gate is out of
+scope for it, not non-conformant; a host that implements the argument-policy gate MUST reproduce
+every vector's verdict and refusal token (and, where a vector probes quantity extraction, the exact
+summed `int64` quantity), assert that its run count equals the manifest's `count`, and verify that a
+mutated expectation turns its harness red.
+
+#### How an effect's arguments are read — fail closed on every JSON shape
+
+An effect presents two disjoint lists to the check, in the effect's member or reach order: its
+readable `(argument, value)` text **pairs**, and its **uncheckable** argument names.
+
+1. **From a host call's argument object (`args`).** Each top-level member `(name, v)` of the JSON
+   object is classified once:
+   - a **string** `v` yields the readable pair `(name, v)`;
+   - a **number** `v` that is a whole integer inside the 64-bit signed range `[-2^63, 2^63)` yields
+     the readable pair `(name, text)`, where `text` is the exact canonical base-10 rendering of that
+     64-bit signed integer (so `3000000000`, `100000.0`, `100.0` and `-3000000000.0` are all read as
+     exact whole integers, regardless of whether the wire token carried a fraction `.0`, an exponent
+     or exceeded 32 bits);
+   - **every other JSON value** — a boolean, an array, an object, a number with a non-zero fractional
+     part (`1.5`, `-0.5`), a magnitude outside `[-2^63, 2^63)` (`1e300`, `2^63`), and in an
+     in-process caller any `null` or non-finite IEEE-754 float — is **uncheckable** and records `name`
+     in the uncheckable list. An uncheckable member MUST NOT be dropped (dropping it would let every
+     clause on `name` pass vacuously) and MUST NOT be serialised to JSON text (serialising `["admin"]`
+     would let it evade a deny-list on `"admin"`). An uncheckable member on an argument **no**
+     declared clause names refuses nothing.
+   The effect's `payloadBytes` is the UTF-8 byte length of the canonical encoding (§2) of `args`.
+2. **From pre-extracted text pairs (`pairs`).** Notifications (`channel`), findings (`code`,
+   `severity`) and op-carrying effects (`ApplyOps` and `EmitPatch`, through the state witness's
+   op-reach) already carry text pairs — including multiple occurrences of the same `argument` when an
+   effect carries several ops — with an empty uncheckable list.
+
+#### Canonical integer reading (`integerOf`)
+
+Numeric clauses (`atMost`, `atLeast`, `quantityPerWindow`) parse a readable text value strictly in
+its **canonical decimal spelling**: an optional leading `-` followed by `1` to `18` ASCII digits
+(`0`–`9`), with no leading zero on a multi-digit number (`"05"` is refused), no `-0`, no `+`, no
+whitespace and no decimal point or exponent in a string (`"5.0"` as a string is refused). Any other
+text — including a 19-digit whole number such as `"1000000000000000000"` (`1e18`) — is not a canonical
+integer here and is refused as `argument-not-allowed:<argument>`. Requiring one spelling prevents a
+gate and a downstream performer from reading two numbers off one string.
+
+#### The closed eleven-clause vocabulary
+
+Every clause object carries `"clause"` from the closed table below; all limits, byte ceilings, counts,
+quantities and windows are 32-bit signed integers. Every argument-naming clause except `required` is
+**vacuously satisfied** when the effect names neither a readable value nor an uncheckable member under
+`argument`; when `argument` is in the uncheckable list, **every** clause naming `argument`
+(`allowList`, `denyList`, `atMost`, `atLeast`, `allowPrefix`, `required`, and `quantityPerWindow`)
+MUST refuse with **`argument-type-unexpected:<argument>`** before judging any readable value or
+consulting any windowed limiter.
+
+| `"clause"` | Members | Rule |
+|---|---|---|
+| `"allowList"` | `argument`, `permitted` (`string[]`) | Every readable value under `argument` is in `permitted`, else `argument-not-allowed:<argument>`. An empty `permitted` admits no present value |
+| `"denyList"` | `argument`, `refused` (`string[]`) | No readable value under `argument` is in `refused`, else `argument-not-allowed:<argument>`. Beside `"allowList"` on the same argument, either exclusion refuses regardless of declaration order |
+| `"ceiling"` | `bytes` (`int32`) | `payloadBytes <= bytes`, else `payload-over-ceiling:<bytes>` |
+| `"label"` | `label` (`string`) | Disclosure metadata only; decides nothing and admits everything |
+| `"atMost"` | `argument`, `limit` (`int32`) | Every readable value under `argument` parses via `integerOf` to `n <= limit`, else `argument-not-allowed:<argument>` |
+| `"atLeast"` | `argument`, `limit` (`int32`) | Every readable value under `argument` parses via `integerOf` to `n >= limit`, else `argument-not-allowed:<argument>` |
+| `"required"` | `argument` | Not vacuous: refuses `argument-type-unexpected:<argument>` if `argument` is uncheckable, else requires at least one readable pair under `argument` or refuses `argument-required:<argument>`. Decides presence alone |
+| `"allowPrefix"` | `argument`, `prefixes` (`string[]`) | Every readable value under `argument` satisfies `underPrefix(p, value)` for at least one `p` in `prefixes`, else `argument-not-allowed:<argument>`. An empty `prefixes` admits no present value |
+| `"perWindow"` | `count`, `window` (`int32`) | Fixed window of `window` host-clock units anchored at the first admission; at most `count` admissions (`count == 0` admits nothing), else `admissions-over-window:<count>/<window>` |
+| `"quantityPerWindow"` | `argument`, `quantity`, `window` (`int32`) | Fixed window of `window` host-clock units capping the cumulative sum of `argument` at `quantity`, else `quantity-over-window:<argument>:<quantity>/<window>` |
+| `"dwell"` | `window` (`int32`) | At least `window` host-clock units since the previous admission (`now - last >= window`, evaluated without 64-bit wraparound; a backwards clock remains inside the dwell), else `within-dwell:<window>` |
+
+**`underPrefix(prefix, value)` — refuse, never normalise.** Four conditions, all required:
+
+1. Ordinal code-unit prefix match on `value` exactly as carried — no case folding, Unicode
+   normalisation, percent-decoding or separator conversion; `prefix` is non-empty and `value` starts
+   with `prefix`;
+2. Separator boundary: `prefix` ends with `'/'`, or `value == prefix`, or the character of `value` at
+   index `prefix.length` is `'/'` (so `"archive"` and `"archive/"` both admit `"archive/x"`,
+   `"archive"` also admits `"archive"`, and neither admits `"archive-old/x"`);
+3. No traversal segment: splitting `value` on `'/'` and `'\\'` yields no segment equal to `".."`
+   (refused rather than resolved so the gate never guesses how a host performer resolves paths);
+4. No empty segment and no NUL: `value` contains no two adjacent separators from `{'/', '\\'}` (`//`,
+   `\\`, `/\`, `\/`) and no `U+0000` code point (a single leading or trailing `'/'` is not an empty
+   segment).
+
+#### Evaluation order, saturating quantities, and the closed refusal tokens
+
+1. **Stateless clauses first, in declaration order.** Each stateless clause (`allowList`, `ceiling`,
+   `label`, `denyList`, `atMost`, `atLeast`, `required`, `allowPrefix`) is checked in declared order;
+   the first refusal halts immediately without consulting any windowed limiter (so a rejected call
+   never spends an admission). An empty clause list admits.
+2. **Windowed declaration check.** The windowed clauses (`perWindow`, `quantityPerWindow`, `dwell`)
+   fold in declaration order into at most one limit of each kind (a later clause of the same kind
+   replacing an earlier one). Any `window <= 0` returns **`limit-unjudgeable:window-not-positive`**
+   before any limiter is consulted. If no windowed clause was declared, the effect is admitted.
+3. **Quantity extraction (`quantityOf`).** When `quantityPerWindow` is active on `argument`: if
+   `argument` is uncheckable, return **`argument-type-unexpected:<argument>`** before consulting the
+   limiter; otherwise fold every readable pair under `argument`, requiring each to parse via
+   `integerOf` to `n >= 0` (else **`argument-not-allowed:<argument>`** before consulting the limiter)
+   and summing with **saturation at `2^63 - 1` (`9223372036854775807`)** — never wrapping negative to
+   buy back a spent cap. An absent `argument` contributes `0`.
+4. **Windowed decision.** With no host clock supplied, return **`limit-unjudgeable:no-clock`**. With
+   a clock instant `now` and counter `{ since, count, quantitySince, quantity, last? }`, a count or
+   quantity window is still open when its stored count/quantity is positive and `now - windowStart <
+   window` (otherwise it rolls over to `(now, 0)`), and the three active bounds are decided in the
+   fixed precedence **`dwell` → `count` → `quantity`**.
+
+Every refusal token is log-safe (§6.5), naming only the host's declaration and never the wire value,
+measured byte count, clock instant or counter:
+
+- `argument-not-allowed:<argument>`
+- `argument-required:<argument>`
+- `argument-type-unexpected:<argument>`
+- `payload-over-ceiling:<bytes>`
+- `limit-unjudgeable:<reason>` (`window-not-positive`, `no-clock`)
+- `admissions-over-window:<count>/<window>`
+- `quantity-over-window:<argument>:<quantity>/<window>`
+- `within-dwell:<window>`
+
+#### Vector file format (`wire-fixtures/argument-policy/vectors.json`)
+
+The file is a canonical JSON object (§2: UTF-8, Ordinal keys, no `null`, no trailing newline),
+emitted deterministically by [`wire-fixtures/emit.mjs`](wire-fixtures/emit.mjs):
+`{"family":"argument-policy","specification":"program-wire","vectors":[…]}`. Each entry in `vectors`
+carries:
+
+- `id` (`string`, unique) and `capability` (`string`, non-empty);
+- `clauses` (array of clause objects from the eleven-clause table above, in declaration order);
+- input: either `args` (a JSON object, evaluated as a `HostCall`'s arguments with its canonical UTF-8
+  byte length as `payloadBytes`) or `pairs` (an array of `{"argument":…,"value":…}` text pairs, with
+  `payloadBytes = 0`);
+- optional `window`: omitted when no clock is supplied (`no-clock`); `{"mode":"probe"}` when a probe
+  limiter admits and records the summed `int64` quantity (and asserts the limiter was **not** called
+  whenever `outcome.admitted` is `false`); or
+  `{"counter":{"count":…,"last"?:…,"quantity":…,"quantitySince":…,"since":…},"mode":"clock","now":…}`
+  (64-bit instants and quantities carried as canonical decimal strings, `last` omitted when never
+  admitted) for a clocked fixed-window decision;
+- `outcome`: `{"admitted":true}` (with optional `"expectedQuantity":"<int64>"` under `"probe"`) or
+  `{"admitted":false,"refusal":"<token>"}`.
+
 ---
 
 ## 11. Versioning, forward coupling, and what is left open
@@ -2255,6 +2424,12 @@ agrees on it.
 the referenced subject: those vectors are wire documents, not traces, so each emitter reproduces them
 from unstamped models — and derives a toy handler's classification from §10.7's table of the toy's
 cases, never from §7.4's spellings of the referenced vocabulary's.
+
+**For the argument-policy family (§10.11) the resident emitter mints and verifies
+`wire-fixtures/argument-policy/vectors.json`**, `manifest.json` indexes it under `policyFamilies` and
+`policyVectors` with its SHA-256 digest and vector count, and every host claiming the
+`argument-policy` obligation certifies its policy evaluator against every vector in the same
+change-set.
 
 **Versioning.** Adding an arm to a closed vocabulary, adding a required member, or changing a member's
 type or ordering is a **breaking** change and takes a new format version. Adding an optional member,
@@ -2419,7 +2594,7 @@ Every class a `reject` vector may name. A conformant reader refuses **for the na
 | Class | Raised when |
 |---|---|
 | `malformed-json` | the document is not JSON under the strict grammar §2 cites — a repeated member name, content after the root value, a number outside the grammar, a bare `NaN`/`Infinity`, a raw control character in a string, an unpaired surrogate, or any other text that grammar refuses (§2) |
-| `limit-exceeded` | the document passes a syntactic limit (§2.10) or a handler passes a program-shape limit (§2.11); the vector names which in its `limit` member |
+| `limit-exceeded` | the document passes a syntactic limit (§2.10), a handler passes a program-shape limit (§2.11), or a host enforces a declared limit such as `loweredActions` (§2.11, §10.8); a corpus `reject` vector names which in its `limit` member |
 | `null-member` | any member's value is the JSON token `null` (§2.5) |
 | `undeclared-member` | a document carries a member this specification does not declare (§2.9) — including a self-declared `capability` (§5.1), an inline body in a reference (§9.2), and an `origin` on a denial that never consulted a destination (§5.3) |
 | `missing-member` | a required member is absent — or a member §2's non-empty rule marks is present and empty, except the two that rule gives a class of their own (`empty-name`, `empty-idempotency-key`) — or a document's root `$type` does not name the document the reader was asked for (§2) |

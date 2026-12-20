@@ -64,7 +64,7 @@
 // manifest names.
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -697,6 +697,588 @@ const toyOutcomes = {
   }),
 };
 
+// ── argument-policy vectors (§10.11) ─────────────────────────────────
+//
+// Deterministically emitted as one canonical JSON document under
+// `argument-policy/vectors.json` and indexed in `manifest.policyVectors`
+// (apart from `manifest.vectors`, which enumerates wire-document codecs).
+// JavaScript collapses `100.0` to `100` on `Number`, so exact wire number
+// tokens (`100.0`, `3000000000`, `1e18`, `1e300`) ride `rawNum` and are
+// validated against the strict JSON number grammar before emission.
+
+const JSON_NUMBER_TOKEN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const rawNum = (token) => {
+  if (!JSON_NUMBER_TOKEN.test(token)) throw new Error(`not a strict JSON number token: ${token}`);
+  return { __rawNumber: token };
+};
+
+const encPolicy = (value) => {
+  if (value === null || value === undefined) throw new Error("the wire has no null (§2.5)");
+  if (typeof value === "object" && !Array.isArray(value) && typeof value.__rawNumber === "string") {
+    return value.__rawNumber;
+  }
+  if (typeof value === "string") return str(value);
+  if (typeof value === "boolean") return bool(value);
+  if (typeof value === "number") return num(value);
+  if (Array.isArray(value)) return "[" + value.map(encPolicy).join(",") + "]";
+
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return "{" + keys.map((k) => str(k) + ":" + encPolicy(value[k])).join(",") + "}";
+};
+
+const cAllowList = (argument, permitted) => ({ argument, clause: "allowList", permitted });
+const cDenyList = (argument, refused) => ({ argument, clause: "denyList", refused });
+const cCeiling = (bytes) => ({ bytes, clause: "ceiling" });
+const cLabel = (label) => ({ clause: "label", label });
+const cAtMost = (argument, limit) => ({ argument, clause: "atMost", limit });
+const cAtLeast = (argument, limit) => ({ argument, clause: "atLeast", limit });
+const cRequired = (argument) => ({ argument, clause: "required" });
+const cAllowPrefix = (argument, prefixes) => ({ argument, clause: "allowPrefix", prefixes });
+const cPerWindow = (count, window) => ({ clause: "perWindow", count, window });
+const cQuantityPerWindow = (argument, quantity, window) => ({ argument, clause: "quantityPerWindow", quantity, window });
+const cDwell = (window) => ({ clause: "dwell", window });
+
+const policyAdmit = () => ({ admitted: true });
+const policyAdmitQty = (expectedQuantity) => ({ admitted: true, expectedQuantity });
+const policyRefuse = (refusal) => ({ admitted: false, refusal });
+const probeWindow = () => ({ mode: "probe" });
+const clockWindow = (now, counter) => ({ counter, mode: "clock", now });
+const pair = (argument, value) => ({ argument, value });
+
+const buildArgumentPolicyVectors = () => {
+  const rows = [];
+  const addArgs = (id, capability, clauses, args, outcome, window) =>
+    rows.push({ args, capability, clauses, id, outcome, window });
+  const addPairs = (id, capability, clauses, pairs, outcome, window) =>
+    rows.push({ capability, clauses, id, outcome, pairs, window });
+
+  // 1. AtMost & canonical decimal integer reading (integerOf).
+  const five = [cAtMost("n", 5)];
+  for (const [suffix, value, ok] of [
+    ["int-5-at-limit", 5, true],
+    ["int-6-over-limit", 6, false],
+    ["int-neg-3-admits", -3, true],
+    ["str-5-admits", "5", true],
+    ["str-0-admits", "0", true],
+    ["str-neg-2-admits", "-2", true],
+    ["str-leading-zero-05", "05", false],
+    ["str-decimal-5-dot-0", "5.0", false],
+    ["str-leading-space", " 5", false],
+    ["str-negative-zero", "-0", false],
+    ["str-plus-sign", "+5", false],
+    ["str-word-five", "five", false],
+    ["str-empty", "", false],
+    ["str-bare-minus", "-", false],
+    ["str-18-digits-over-limit", "999999999999999999", false],
+    ["str-19-digits", "9999999999999999999", false],
+  ]) {
+    addArgs(
+      `at-most-${suffix}`,
+      "host:heat",
+      five,
+      { n: value },
+      ok ? policyAdmit() : policyRefuse("argument-not-allowed:n"),
+    );
+  }
+  addArgs("at-most-other-arg-vacuous", "host:heat", five, { other: 100 }, policyAdmit());
+  addArgs("at-most-empty-args-vacuous", "host:heat", five, {}, policyAdmit());
+  addArgs("at-most-count-90-admits", "host:heat", [cAtMost("count", 90)], { count: 90 }, policyAdmit());
+  addArgs(
+    "at-most-count-91-refuses",
+    "host:heat",
+    [cAtMost("count", 90)],
+    { count: 91 },
+    policyRefuse("argument-not-allowed:count"),
+  );
+
+  // 2. AtLeast & inclusive range.
+  const floorOne = [cAtLeast("n", 1)];
+  for (const [suffix, value, ok] of [
+    ["int-1-at-floor", 1, true],
+    ["int-90-above-floor", 90, true],
+    ["int-0-below-floor", 0, false],
+    ["int-neg-1-below-floor", -1, false],
+    ["str-1-at-floor", "1", true],
+    ["str-0-below-floor", "0", false],
+    ["str-18-digits-admits", "999999999999999999", true],
+    ["str-neg-18-digits-below-floor", "-999999999999999999", false],
+    ["str-19-digits-1e18-refuses", "1000000000000000000", false],
+    ["str-leading-zero-01", "01", false],
+    ["str-leading-zero-05", "05", false],
+    ["str-decimal-5-dot-0", "5.0", false],
+    ["str-leading-space", " 5", false],
+    ["str-plus-sign", "+5", false],
+    ["str-negative-zero", "-0", false],
+    ["str-word-five", "five", false],
+    ["str-19-digits-nines", "9999999999999999999", false],
+  ]) {
+    addArgs(
+      `at-least-${suffix}`,
+      "host:heat",
+      floorOne,
+      { n: value },
+      ok ? policyAdmit() : policyRefuse("argument-not-allowed:n"),
+    );
+  }
+  addArgs("at-least-empty-args-vacuous", "host:heat", floorOne, {}, policyAdmit());
+  addArgs("at-least-other-arg-vacuous", "host:heat", floorOne, { other: 0 }, policyAdmit());
+
+  const range2To4 = [cAtLeast("n", 2), cAtMost("n", 4)];
+  for (const [n, ok] of [
+    [1, false],
+    [2, true],
+    [3, true],
+    [4, true],
+    [5, false],
+  ]) {
+    addArgs(
+      `range-2-to-4-value-${n}`,
+      "host:heat",
+      range2To4,
+      { n },
+      ok ? policyAdmit() : policyRefuse("argument-not-allowed:n"),
+    );
+  }
+
+  // 3. JSON number shapes (32-bit, >32-bit whole integers, whole floats, 19-digit exponent).
+  const hundred = [cAtMost("n", 100)];
+  for (const [suffix, token, ok] of [
+    ["float-100000-over", "100000.0", false],
+    ["int64-3e9-over", "3000000000", false],
+    ["float-3e9-over", "3000000000.0", false],
+    ["int64-neg-3e9-admits", "-3000000000", true],
+    ["float-neg-3e9-admits", "-3000000000.0", true],
+    ["float-100-admits", "100.0", true],
+    ["float-101-over", "101.0", false],
+    ["exp-1e18-19-digits-refuses", "1e18", false],
+  ]) {
+    addArgs(
+      `number-shape-${suffix}`,
+      "host:heat",
+      hundred,
+      { n: rawNum(token) },
+      ok ? policyAdmit() : policyRefuse("argument-not-allowed:n"),
+    );
+  }
+  const allowOne = [cAllowList("n", ["1"])];
+  addArgs("allow-list-int-1-admits", "host:heat", allowOne, { n: 1 }, policyAdmit());
+  addArgs("allow-list-float-1-admits", "host:heat", allowOne, { n: rawNum("1.0") }, policyAdmit());
+  addArgs("allow-list-int-2-refuses", "host:heat", allowOne, { n: 2 }, policyRefuse("argument-not-allowed:n"));
+
+  // 4. Uncheckable JSON shapes refused as argument-type-unexpected across all seven argument-naming clauses.
+  const uncheckableShapes = [
+    ["empty-obj", {}],
+    ["nested-obj", { n: 1 }],
+    ["bool-true", true],
+    ["bool-false", false],
+    ["empty-arr", []],
+    ["int-arr", [1000]],
+    ["frac-pos", rawNum("1.5")],
+    ["frac-neg", rawNum("-0.5")],
+    ["huge-pos-1e300", rawNum("1e300")],
+    ["huge-neg-1e300", rawNum("-1e300")],
+  ];
+  const namedClauses = [
+    ["at-most", [cAtMost("n", 100)], undefined],
+    ["at-least", [cAtLeast("n", 0)], undefined],
+    ["allow-list", [cAllowList("n", ["1", "true", "{}"])], undefined],
+    ["deny-list", [cDenyList("n", ["admin"])], undefined],
+    ["allow-prefix", [cAllowPrefix("n", ["safe/"])], undefined],
+    ["required", [cRequired("n")], undefined],
+    ["quantity-per-window", [cQuantityPerWindow("n", 100, 3600)], probeWindow()],
+  ];
+  for (const [clauseTag, clauses, win] of namedClauses) {
+    for (const [shapeTag, value] of uncheckableShapes) {
+      addArgs(
+        `uncheckable-${clauseTag}-${shapeTag}`,
+        "host:heat",
+        clauses,
+        { n: value },
+        policyRefuse("argument-type-unexpected:n"),
+        win,
+      );
+    }
+  }
+  const denyAdmin = [cDenyList("role", ["admin"])];
+  addArgs(
+    "deny-list-wrapped-in-array",
+    "host:heat",
+    denyAdmin,
+    { role: ["admin"] },
+    policyRefuse("argument-type-unexpected:role"),
+  );
+  addArgs(
+    "deny-list-wrapped-in-object",
+    "host:heat",
+    denyAdmin,
+    { role: { role: "admin" } },
+    policyRefuse("argument-type-unexpected:role"),
+  );
+  addArgs(
+    "uncheckable-on-unconstrained-args-admits",
+    "host:heat",
+    [cAtMost("n", 5), cCeiling(1000)],
+    { flag: true, meta: { k: "v" }, n: 3, ratio: rawNum("0.5") },
+    policyAdmit(),
+  );
+
+  // 5. Required & composition with AtLeast.
+  const reqMinutes = [cRequired("minutes")];
+  addArgs("required-absent-empty", "host:heat", reqMinutes, {}, policyRefuse("argument-required:minutes"));
+  addArgs(
+    "required-absent-other-arg",
+    "host:heat",
+    reqMinutes,
+    { other: 5 },
+    policyRefuse("argument-required:minutes"),
+  );
+  addArgs("required-present-zero", "host:heat", reqMinutes, { minutes: 0 }, policyAdmit());
+  addArgs("required-present-negative", "host:heat", reqMinutes, { minutes: -5 }, policyAdmit());
+  addArgs("required-present-non-int-string", "host:heat", reqMinutes, { minutes: "five" }, policyAdmit());
+  addArgs("required-present-whole-float", "host:heat", [cRequired("flag")], { flag: rawNum("2.0") }, policyAdmit());
+
+  const heater = [cRequired("minutes"), cAtLeast("minutes", 1)];
+  addArgs("required-and-floor-absent", "host:heat", heater, {}, policyRefuse("argument-required:minutes"));
+  addArgs("required-and-floor-zero", "host:heat", heater, { minutes: 0 }, policyRefuse("argument-not-allowed:minutes"));
+  addArgs(
+    "required-and-floor-non-integer",
+    "host:heat",
+    heater,
+    { minutes: "ten" },
+    policyRefuse("argument-not-allowed:minutes"),
+  );
+  addArgs("required-and-floor-at-floor", "host:heat", heater, { minutes: 1 }, policyAdmit());
+  addArgs("required-and-floor-above-floor", "host:heat", heater, { minutes: 30 }, policyAdmit());
+
+  const counted = [cRequired("count"), cAtLeast("count", 2)];
+  addArgs("required-count-absent", "ApplyOps", counted, {}, policyRefuse("argument-required:count"));
+  addArgs("required-count-below-floor", "ApplyOps", counted, { count: 1 }, policyRefuse("argument-not-allowed:count"));
+  addArgs("required-count-at-floor", "ApplyOps", counted, { count: 2 }, policyAdmit());
+
+  // 6. AllowList, DenyList, Ceiling, Label, empty policy, and declaration order.
+  const allowAB = cAllowList("target", ["a", "b"]);
+  const denyB = cDenyList("target", ["b"]);
+  for (const [orderTag, clauses] of [
+    ["allow-then-deny", [allowAB, denyB]],
+    ["deny-then-allow", [denyB, allowAB]],
+  ]) {
+    addArgs(`list-lock-${orderTag}-admits-a`, "host:heat", clauses, { target: "a" }, policyAdmit());
+    addArgs(
+      `list-lock-${orderTag}-refuses-b-on-both`,
+      "host:heat",
+      clauses,
+      { target: "b" },
+      policyRefuse("argument-not-allowed:target"),
+    );
+    addArgs(
+      `list-lock-${orderTag}-refuses-c-on-neither`,
+      "host:heat",
+      clauses,
+      { target: "c" },
+      policyRefuse("argument-not-allowed:target"),
+    );
+    addArgs(`list-lock-${orderTag}-vacuous-absent`, "host:heat", clauses, {}, policyAdmit());
+  }
+  addArgs(
+    "allow-list-empty-refuses-present",
+    "host:heat",
+    [cAllowList("target", [])],
+    { target: "a" },
+    policyRefuse("argument-not-allowed:target"),
+  );
+  addArgs("allow-list-empty-vacuous-absent", "host:heat", [cAllowList("target", [])], {}, policyAdmit());
+  addArgs("deny-list-empty-admits-present", "host:heat", [cDenyList("target", [])], { target: "a" }, policyAdmit());
+
+  // Canonical `{"target":"b"}` is 14 UTF-8 bytes.
+  addArgs("ceiling-at-limit-admits", "host:heat", [cCeiling(14)], { target: "b" }, policyAdmit());
+  addArgs("ceiling-over-limit-refuses", "host:heat", [cCeiling(13)], { target: "b" }, policyRefuse("payload-over-ceiling:13"));
+  addArgs(
+    "order-ceiling-before-deny-list",
+    "host:heat",
+    [cCeiling(13), denyB],
+    { target: "b" },
+    policyRefuse("payload-over-ceiling:13"),
+  );
+  addArgs(
+    "order-deny-list-before-ceiling",
+    "host:heat",
+    [denyB, cCeiling(13)],
+    { target: "b" },
+    policyRefuse("argument-not-allowed:target"),
+  );
+  addArgs("label-decides-nothing", "host:heat", [cLabel("egress")], { flag: true, n: "anything" }, policyAdmit());
+  addArgs("empty-clauses-admit-everything", "host:heat", [], { flag: true, n: "anything" }, policyAdmit());
+
+  // 7. AllowPrefix / underPrefix (D80 + NUL and empty segments).
+  const prefixCases = [
+    ["slash-child", "archive/", "archive/x", true],
+    ["slash-nested", "archive/", "archive/2026/x.md", true],
+    ["slash-exact-dir", "archive/", "archive/", true],
+    ["bare-child", "archive", "archive/x", true],
+    ["bare-exact", "archive", "archive", true],
+    ["slash-bare-value-refused", "archive/", "archive", false],
+    ["slash-sibling-hyphen", "archive/", "archive-old/x", false],
+    ["bare-sibling-hyphen", "archive", "archive-old/x", false],
+    ["bare-sibling-concat", "archive", "archivex", false],
+    ["dotdot-escape-child", "archive/", "archive/../secrets/x", false],
+    ["dotdot-escape-deep", "archive/", "archive/x/../../secrets", false],
+    ["dotdot-at-tail", "archive/", "archive/..", false],
+    ["dotdot-backslash", "archive/", "archive/x\\..\\..\\secrets", false],
+    ["dotdot-prefix-segment-admitted", "archive/", "archive/..x/y", true],
+    ["case-mismatch-ordinal", "archive/", "Archive/x", false],
+    ["leading-slash-mismatch", "archive/", "/archive/x", false],
+    ["empty-prefix-nonempty-value", "", "archive/x", false],
+    ["empty-prefix-empty-value", "", "", false],
+    ["empty-seg-and-dotdot", "/safe/", "/safe//../secret", false],
+    ["empty-seg-after-prefix", "/safe/", "/safe//secret", false],
+    ["empty-seg-leading-double-slash", "/safe/", "//safe/x", false],
+    ["empty-seg-mid-double-slash", "/safe/", "/safe/x//y", false],
+    ["empty-seg-mid-double-backslash", "/safe/", "/safe/x\\\\y", false],
+    ["empty-seg-slash-backslash", "/safe/", "/safe/x/\\y", false],
+    ["empty-seg-backslash-slash", "/safe/", "/safe/x\\/y", false],
+    ["empty-seg-bare-prefix-double-slash", "/safe", "/safe//x", false],
+    ["nul-at-tail", "/safe/", "/safe/x\u0000", false],
+    ["nul-before-dotdot", "/safe/", "/safe/x\u0000/../../secret", false],
+    ["nul-immediately-after-prefix", "/safe/", "/safe/\u0000", false],
+    ["nul-before-extension", "/safe/", "/safe/x\u0000.txt", false],
+    ["safe-dotdot-escape", "/safe/", "/safe/../x", false],
+    ["safe-outside-prefix", "/safe/", "/other/x", false],
+    ["safe-trailing-single-slash-admitted", "/safe/", "/safe/x/", true],
+    ["safe-nested-admitted", "/safe/", "/safe/x/y", true],
+    ["safe-file-admitted", "/safe/", "/safe/x.md", true],
+    ["root-prefix-child-admitted", "/", "/x", true],
+    ["root-prefix-root-admitted", "/", "/", true],
+  ];
+  for (const [tag, prefix, value, ok] of prefixCases) {
+    addArgs(
+      `allow-prefix-${tag}`,
+      "host:store",
+      [cAllowPrefix("path", [prefix])],
+      { path: value },
+      ok ? policyAdmit() : policyRefuse("argument-not-allowed:path"),
+    );
+  }
+  addArgs("allow-prefix-absent-empty", "host:store", [cAllowPrefix("path", ["/safe/"])], {}, policyAdmit());
+  addArgs(
+    "allow-prefix-absent-other-arg",
+    "host:store",
+    [cAllowPrefix("path", ["/safe/"])],
+    { other: "/secrets/x" },
+    policyAdmit(),
+  );
+  addPairs(
+    "allow-prefix-multi-prefix-all-match",
+    "host:store",
+    [cAllowPrefix("path", ["archive/", "inbox/"])],
+    [pair("path", "inbox/a"), pair("path", "archive/b")],
+    policyAdmit(),
+  );
+  addPairs(
+    "allow-prefix-multi-pair-one-outside-refuses",
+    "host:store",
+    [cAllowPrefix("path", ["archive/", "inbox/"])],
+    [pair("path", "inbox/a"), pair("path", "secrets/b")],
+    policyRefuse("argument-not-allowed:path"),
+  );
+  addArgs(
+    "allow-prefix-empty-list-refuses-present",
+    "host:store",
+    [cAllowPrefix("path", [])],
+    { path: "/safe/x" },
+    policyRefuse("argument-not-allowed:path"),
+  );
+  addArgs("allow-prefix-empty-list-vacuous-absent", "host:store", [cAllowPrefix("path", [])], {}, policyAdmit());
+
+  // 8. Windowed validation, quantity summing, int64 saturation, and fixed-window precedence.
+  addArgs("window-no-clock-refused", "host:heat", [cPerWindow(3, 60)], {}, policyRefuse("limit-unjudgeable:no-clock"));
+  addArgs(
+    "window-per-window-zero-unjudgeable",
+    "host:heat",
+    [cPerWindow(1, 0)],
+    {},
+    policyRefuse("limit-unjudgeable:window-not-positive"),
+    probeWindow(),
+  );
+  addArgs(
+    "window-quantity-negative-window-unjudgeable",
+    "host:heat",
+    [cQuantityPerWindow("m", 1, -1)],
+    {},
+    policyRefuse("limit-unjudgeable:window-not-positive"),
+    probeWindow(),
+  );
+  addArgs(
+    "window-dwell-zero-unjudgeable",
+    "host:heat",
+    [cDwell(0)],
+    {},
+    policyRefuse("limit-unjudgeable:window-not-positive"),
+    probeWindow(),
+  );
+  addArgs(
+    "window-stateless-refusal-precedes-limiter",
+    "host:heat",
+    [cPerWindow(2, 60), cRequired("minutes")],
+    {},
+    policyRefuse("argument-required:minutes"),
+    probeWindow(),
+  );
+
+  const qtyKwh = [cQuantityPerWindow("kwh", 100, 3600)];
+  for (const [tag, bad] of [
+    ["negative", "-1"],
+    ["leading-zero", "05"],
+    ["non-digit", "x"],
+  ]) {
+    addPairs(
+      `quantity-invalid-${tag}`,
+      "host:heat",
+      qtyKwh,
+      [pair("kwh", bad)],
+      policyRefuse("argument-not-allowed:kwh"),
+      probeWindow(),
+    );
+  }
+  addPairs(
+    "quantity-sum-pairs-probe",
+    "host:heat",
+    [cQuantityPerWindow("kwh", 100, 3600), cPerWindow(2, 60)],
+    [pair("kwh", "4"), pair("kwh", "6")],
+    policyAdmitQty("10"),
+    probeWindow(),
+  );
+  addArgs(
+    "quantity-whole-float-3e9-probe",
+    "host:heat",
+    qtyKwh,
+    { kwh: rawNum("3e9") },
+    policyAdmitQty("3000000000"),
+    probeWindow(),
+  );
+  addArgs("quantity-absent-zero-probe", "host:heat", qtyKwh, {}, policyAdmitQty("0"), probeWindow());
+
+  const ten18Digit = Array.from({ length: 10 }, () => pair("kwh", "999999999999999999"));
+  addPairs(
+    "quantity-saturates-at-int64-max-probe",
+    "host:heat",
+    qtyKwh,
+    ten18Digit,
+    policyAdmitQty("9223372036854775807"),
+    probeWindow(),
+  );
+  addPairs(
+    "quantity-saturated-sum-refused-under-clock",
+    "host:heat",
+    qtyKwh,
+    ten18Digit,
+    policyRefuse("quantity-over-window:kwh:100/3600"),
+    clockWindow("0", { count: 0, quantity: "0", quantitySince: "0", since: "0" }),
+  );
+
+  // Fixed-window counter decisions.
+  addArgs(
+    "window-count-at-cap-refuses",
+    "host:heat",
+    [cPerWindow(2, 10)],
+    {},
+    policyRefuse("admissions-over-window:2/10"),
+    clockWindow("109", { count: 2, last: "105", quantity: "0", quantitySince: "0", since: "100" }),
+  );
+  addArgs(
+    "window-count-rolls-over-at-boundary",
+    "host:heat",
+    [cPerWindow(2, 10)],
+    {},
+    policyAdmit(),
+    clockWindow("110", { count: 2, last: "105", quantity: "0", quantitySince: "0", since: "100" }),
+  );
+  addArgs(
+    "window-count-zero-admits-nothing",
+    "host:heat",
+    [cPerWindow(0, 10)],
+    {},
+    policyRefuse("admissions-over-window:0/10"),
+    clockWindow("0", { count: 0, quantity: "0", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-quantity-over-cap-refuses",
+    "host:heat",
+    [cQuantityPerWindow("minutes", 90, 3600)],
+    { minutes: 1 },
+    policyRefuse("quantity-over-window:minutes:90/3600"),
+    clockWindow("20", { count: 2, last: "10", quantity: "90", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-quantity-rolls-over-at-boundary",
+    "host:heat",
+    [cQuantityPerWindow("minutes", 90, 3600)],
+    { minutes: 90 },
+    policyAdmit(),
+    clockWindow("3600", { count: 2, last: "10", quantity: "90", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-dwell-inside-refuses",
+    "host:heat",
+    [cDwell(30)],
+    {},
+    policyRefuse("within-dwell:30"),
+    clockWindow("29", { count: 1, last: "0", quantity: "0", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-dwell-at-boundary-admits",
+    "host:heat",
+    [cDwell(30)],
+    {},
+    policyAdmit(),
+    clockWindow("30", { count: 1, last: "0", quantity: "0", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-backwards-clock-reads-inside",
+    "host:heat",
+    [cPerWindow(1, 10), cDwell(5)],
+    {},
+    policyRefuse("within-dwell:5"),
+    clockWindow("50", { count: 1, last: "100", quantity: "0", quantitySince: "0", since: "100" }),
+  );
+
+  const allThreeWindowed = [cPerWindow(1, 100), cQuantityPerWindow("m", 5, 100), cDwell(50)];
+  addArgs(
+    "window-precedence-dwell-first",
+    "host:heat",
+    allThreeWindowed,
+    { m: 1 },
+    policyRefuse("within-dwell:50"),
+    clockWindow("10", { count: 1, last: "0", quantity: "5", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-precedence-count-second",
+    "host:heat",
+    allThreeWindowed,
+    { m: 1 },
+    policyRefuse("admissions-over-window:1/100"),
+    clockWindow("60", { count: 1, last: "0", quantity: "5", quantitySince: "0", since: "0" }),
+  );
+  addArgs(
+    "window-precedence-quantity-third",
+    "host:heat",
+    allThreeWindowed,
+    { m: 1 },
+    policyRefuse("quantity-over-window:m:5/100"),
+    clockWindow("60", { count: 0, last: "0", quantity: "5", quantitySince: "0", since: "0" }),
+  );
+
+  const ids = new Set();
+  for (const row of rows) {
+    if (ids.has(row.id)) throw new Error(`duplicate argument-policy vector id: ${row.id}`);
+    ids.add(row.id);
+  }
+  return rows;
+};
+
+const POLICY_VECTORS_FILE = "argument-policy/vectors.json";
+
 // ── assembly ─────────────────────────────────────────────────────────
 
 const documents = () => {
@@ -817,9 +1399,68 @@ for (const [file, model, walk] of classified) {
   }
 }
 
+// §10.11 — the shared argument-policy vector family (`argument-policy/vectors.json`),
+// deterministically emitted here and indexed in `manifest.policyVectors`.
+const policyRows = buildArgumentPolicyVectors();
+const policyDocument = encPolicy({
+  family: "argument-policy",
+  specification: "program-wire",
+  vectors: policyRows,
+});
+const policyPath = join(here, POLICY_VECTORS_FILE);
+const policyEntry = (manifest.policyVectors ?? []).find((v) => v.file === POLICY_VECTORS_FILE);
+
+if (write) {
+  mkdirSync(dirname(policyPath), { recursive: true });
+  writeFileSync(policyPath, policyDocument, "utf8");
+  if (!policyEntry) {
+    throw new Error(`${POLICY_VECTORS_FILE} has no manifest.policyVectors entry`);
+  }
+  policyEntry.sha256 = sha256Hex(policyDocument);
+  policyEntry.count = policyRows.length;
+} else {
+  let committedPolicy = null;
+  try {
+    committedPolicy = readFileSync(policyPath, "utf8");
+  } catch {
+    failures += 1;
+    console.error(`FAIL ${POLICY_VECTORS_FILE} is missing`);
+  }
+  if (committedPolicy !== null) {
+    checked += 1;
+    if (committedPolicy !== policyDocument) {
+      failures += 1;
+      console.error(`FAIL ${POLICY_VECTORS_FILE}`);
+      console.error(`  committed: ${committedPolicy.slice(0, 200)}`);
+      console.error(`  emitted  : ${policyDocument.slice(0, 200)}`);
+    } else {
+      console.log(`ok   ${POLICY_VECTORS_FILE} (${policyRows.length} vectors)`);
+    }
+  }
+  if (!Array.isArray(manifest.policyFamilies) || !manifest.policyFamilies.includes("argument-policy")) {
+    failures += 1;
+    console.error(`FAIL manifest.policyFamilies does not declare "argument-policy"`);
+  }
+  if (!policyEntry) {
+    failures += 1;
+    console.error(`FAIL ${POLICY_VECTORS_FILE} is enumerated by no policyVectors entry`);
+  } else {
+    if (sha256Hex(policyDocument) !== policyEntry.sha256) {
+      failures += 1;
+      console.error(`FAIL ${POLICY_VECTORS_FILE} digest ${sha256Hex(policyDocument)} != manifest ${policyEntry.sha256}`);
+    }
+    if (policyEntry.count !== policyRows.length) {
+      failures += 1;
+      console.error(`FAIL ${POLICY_VECTORS_FILE} count ${policyRows.length} != manifest ${policyEntry.count}`);
+    }
+  }
+}
+
 if (write) {
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  console.log(`wrote ${Object.keys(emitted).length} documents and refreshed the manifest's derived fields`);
+  console.log(
+    `wrote ${Object.keys(emitted).length} wire documents + ${POLICY_VECTORS_FILE} (${policyRows.length} vectors) and refreshed the manifest's derived fields`,
+  );
 } else if (failures > 0) {
   console.error(`\n${failures} divergence(s) between the two emitters — that is a specification bug.`);
   process.exit(1);
